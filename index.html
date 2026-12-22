@@ -501,6 +501,16 @@
   .pcard .pname{font-size:16px;font-weight:800;color:var(--cream);}
   .pcard .plast{flex:1 0 100%;color:var(--mute);font-weight:600;}
   .pcard .pbody{padding:0 16px 8px;}
+  /* each move folds to its name */
+  .ex .exname{width:calc(100% + 28px);margin:-11px -14px;padding:14px;background:none;border:0;border-radius:0;position:relative;
+    font-family:inherit;text-align:left;cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent;}
+  .ex .exname:focus-visible{outline:2px solid var(--red);outline-offset:-4px;}
+  .ex .exname::after{content:'';flex:none;align-self:center;width:8px;height:8px;margin:0 5px 0 8px;border-right:2px solid var(--red);border-bottom:2px solid var(--red);transform:rotate(-45deg);transition:transform .2s;}
+  .ex.exopen .exname{margin-bottom:0;padding-bottom:0;}
+  .ex.exopen .exname::after{transform:rotate(45deg);}
+  .ex.exopen .exname::before{content:'';position:absolute;left:0;right:0;top:0;bottom:-11px;}
+  .ex.exold.exopen .exname::before{bottom:-7px;}
+  .ex:not(.exopen) .exbody,.ex:not(.exopen) .extag{display:none;}
   .modal{display:none;position:fixed;top:0;left:0;right:0;bottom:0;z-index:100;background:rgba(29,26,22,.45);
     align-items:center;justify-content:center;padding:20px;}
   .modal.on{display:flex;}
@@ -2945,6 +2955,16 @@ function showPage(id){
   window.scrollTo(0,0);
 }
 function openProgress(){if(MIG.pending)return;stopTimer();renderProgress();showPage('progress');}
+
+/* ---------- each move folds to its name. Kept in page memory only, never in the saved data: a fresh page is all folded ---------- */
+const OPENMOVES=new Set();
+function moveHead(key){const o=OPENMOVES.has(key);return `<button type="button" class="exname" data-move="${key}" aria-expanded="${o}">`;}
+function toggleMove(btn){
+  const k=btn.dataset.move, o=!OPENMOVES.has(k);
+  if(o)OPENMOVES.add(k);else OPENMOVES.delete(k);
+  btn.setAttribute('aria-expanded',o);
+  btn.closest('.ex').classList.toggle('exopen',o);
+}
 /* fade note: last set drops 3+ reps below the average of the earlier sets */
 function fadeNote(name,dIdx){
   const sets=getLastDaySets(name,dIdx);
@@ -3002,11 +3022,12 @@ function exHTML(block,blockKey,num,dayId,dIdx,w,d){
   if(x.hs)tags+='<span class="extag hs">HAMMER</span>';
   if(sch.tag==='push')tags+='<span class="extag push">PUSH LIFT</span>';
   if(block.rot&&cycleOf(w)>1&&name===block.rot[cycleOf(w)-1])tags+='<span class="extag new">NEW MOVE</span>';
-  let h=`<div class="ex ${open?'setsopen':''}">
-    <div class="exname">
+  const mkey=dayId+'|'+blockKey;
+  let h=`<div class="ex ${open?'setsopen':''}${OPENMOVES.has(mkey)?' exopen':''}">
+    ${moveHead(mkey)}
       <span class="exnum">${num}.</span>
       <span class="extitle">${exLabel(name)}${tags}</span>
-    </div>
+    </button><div class="exbody">
     <div class="exsets">${sch.s} · Rest ${formatTime(block.rest)}</div>`;
   if(allowed.length>1){
     const def=defaultName(block,loc,w);
@@ -3047,22 +3068,23 @@ function exHTML(block,blockKey,num,dayId,dIdx,w,d){
           <span class="rttime">${restTxt}</span>
         </button>`;
   }
-  h+=`</div>`;
+  h+=`</div></div>`;
   return h;
 }
 /* a lift that holds sets on this day but has no slot in the plan now. Same log box, no tips */
 function extraHTML(name,num,dayId){
   if(!EX[name])EX[name]={loc:'both',unit:'lbs',lo:0,hi:0,step:0,fam:'old',r:1,gone:1};
   const e=exLog(dayId,name), n=setsLogged(dayId,name);
-  return `<div class="ex ${e._open?'setsopen':''}">
-    <div class="exname"><span class="exnum">${num}.</span><span class="extitle">${exLabel(name)}</span></div>
+  const mkey=dayId+'|x|'+name;
+  return `<div class="ex exold ${e._open?'setsopen':''}${OPENMOVES.has(mkey)?' exopen':''}">
+    ${moveHead(mkey)}<span class="exnum">${num}.</span><span class="extitle">${exLabel(name)}</span></button><div class="exbody">
     <div class="setstoggle" data-settoggle="${dayId}|${name}">
         <span class="stlabel">Logged Sets</span>
         <span style="display:flex;align-items:center;">
           <span class="stinfo">${n}/${e.sets.length} sets</span>
           <span class="stchev">&#9654;</span>
         </span>
-      </div>${setsBoxHTML(name,{sets:e.sets.length},dayId)}</div>`;
+      </div>${setsBoxHTML(name,{sets:e.sets.length},dayId)}</div></div>`;
 }
 const STOPBOX=`<div class="stopbox">
         <p><b>Warm up slow.</b> Walk or bike 5 minutes, then a light set first. Back flat and still in every move. Leave 2 to 3 reps in the tank.</p>
@@ -3153,7 +3175,9 @@ function renderPlan(){
       h+=weekHTML(w);
     }
   }});
-  document.getElementById('weeks').innerHTML=h;
+  const wks=document.getElementById('weeks'), openW=DATA.showWeek===0?[...wks.querySelectorAll('.week.open')].map(x=>x.dataset.week):[];
+  wks.innerHTML=h;
+  openW.forEach(n=>{const x=wks.querySelector('.week[data-week="'+n+'"]');if(x)x.classList.add('open');});
   jp.innerHTML='';
   const allOpt=document.createElement('option');
   allOpt.value=0;allOpt.textContent='All Weeks';
@@ -3415,6 +3439,8 @@ function bindEvents(){
   weeksEl.addEventListener('click',e=>{
     const whead=e.target.closest('.weekhead');
     if(whead){whead.parentElement.classList.toggle('open');return;}
+    const mv=e.target.closest('[data-move]');
+    if(mv){toggleMove(mv);return;}
     // rest timer button
     const rest=e.target.closest('.resttimer');
     if(rest){handleRestClick(rest);return;}
