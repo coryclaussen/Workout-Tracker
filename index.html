@@ -502,7 +502,7 @@
   .pcard .plast{flex:1 0 100%;color:var(--mute);font-weight:600;}
   .pcard .pbody{padding:0 16px 8px;}
   /* each move folds to its name */
-  .ex .exname{width:calc(100% + 28px);margin:-11px -14px;padding:14px;background:none;border:0;border-radius:0;position:relative;
+  .ex .exname{width:calc(100% + 14px);margin:-11px -7px;padding:14px;background:none;border:0;border-radius:0;position:relative;
     font-family:inherit;text-align:left;cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent;}
   .ex .exname:focus-visible{outline:2px solid var(--red);outline-offset:-4px;}
   .ex .exname::after{content:'';flex:none;align-self:center;width:8px;height:8px;margin:0 5px 0 8px;border-right:2px solid var(--red);border-bottom:2px solid var(--red);transform:rotate(-45deg);transition:transform .2s;}
@@ -510,6 +510,20 @@
   .ex.exopen .exname::after{transform:rotate(45deg);}
   .ex.exopen .exname::before{content:'';position:absolute;left:0;right:0;top:0;bottom:-11px;}
   .ex.exold.exopen .exname::before{bottom:-7px;}
+  /* each move is a pill, with its set count while folded */
+  .ex{margin:8px 6px;padding:11px 7px;border:1px solid var(--line);border-radius:28px;}
+  .ex.exopen{border-radius:22px;}
+  .ex .expicker select{min-width:0;}
+  .ex .exname:focus-visible{border-radius:26px;}
+  .excount{flex:none;margin-left:6px;font-size:15px;font-weight:700;color:var(--mute);font-variant-numeric:tabular-nums;}
+  .excount.full{color:var(--green);}
+  .ex.exopen .excount{display:none;}
+  /* safety box: X closes it, one small line opens it again */
+  .tipsx{float:right;width:44px;height:44px;margin:-10px -12px 0 4px;padding:0;background:none;border:0;color:var(--red);cursor:pointer;-webkit-appearance:none;appearance:none;}
+  .tipsx::before{content:'\00d7';font-size:30px;font-weight:700;line-height:44px;}
+  .tipsline{display:none;min-height:44px;margin:0 14px;padding:0;background:none;border:0;color:var(--mute);font-family:inherit;font-size:13px;font-weight:600;text-decoration:underline;cursor:pointer;-webkit-appearance:none;appearance:none;}
+  .tipsclosed .stopbox{display:none;}
+  .tipsclosed .tipsline{display:block;}
   .ex:not(.exopen) .exbody,.ex:not(.exopen) .extag{display:none;}
   .modal{display:none;position:fixed;top:0;left:0;right:0;bottom:0;z-index:100;background:rgba(29,26,22,.45);
     align-items:center;justify-content:center;padding:20px;}
@@ -2958,6 +2972,15 @@ function openProgress(){if(MIG.pending)return;stopTimer();renderProgress();showP
 
 /* ---------- each move folds to its name. Kept in page memory only, never in the saved data: a fresh page is all folded ---------- */
 const OPENMOVES=new Set();
+/* sets logged / sets planned, shown on a folded move */
+function countHTML(n,total){return `<span class="excount${total&&n>=total?' full':''}">${n}/${total}</span>`;}
+/* safety box: closed or open is kept on this phone under its own key, never in the saved sets or the export */
+const TIPS_KEY='redarbor-workout-tips-closed';
+function setTips(closed,save){
+  document.body.classList.toggle('tipsclosed',closed);
+  if(save)try{if(closed)localStorage.setItem(TIPS_KEY,'1');else localStorage.removeItem(TIPS_KEY);}catch(e){}
+}
+try{setTips(localStorage.getItem(TIPS_KEY)==='1');}catch(e){}
 function moveHead(key){const o=OPENMOVES.has(key);return `<button type="button" class="exname" data-move="${key}" aria-expanded="${o}">`;}
 function toggleMove(btn){
   const k=btn.dataset.move, o=!OPENMOVES.has(k);
@@ -3027,6 +3050,7 @@ function exHTML(block,blockKey,num,dayId,dIdx,w,d){
     ${moveHead(mkey)}
       <span class="exnum">${num}.</span>
       <span class="extitle">${exLabel(name)}${tags}</span>
+      ${countHTML(logged,totalSets)}
     </button><div class="exbody">
     <div class="exsets">${sch.s} · Rest ${formatTime(block.rest)}</div>`;
   if(allowed.length>1){
@@ -3077,7 +3101,7 @@ function extraHTML(name,num,dayId){
   const e=exLog(dayId,name), n=setsLogged(dayId,name);
   const mkey=dayId+'|x|'+name;
   return `<div class="ex exold ${e._open?'setsopen':''}${OPENMOVES.has(mkey)?' exopen':''}">
-    ${moveHead(mkey)}<span class="exnum">${num}.</span><span class="extitle">${exLabel(name)}</span></button><div class="exbody">
+    ${moveHead(mkey)}<span class="exnum">${num}.</span><span class="extitle">${exLabel(name)}</span>${countHTML(n,e.sets.length)}</button><div class="exbody">
     <div class="setstoggle" data-settoggle="${dayId}|${name}">
         <span class="stlabel">Logged Sets</span>
         <span style="display:flex;align-items:center;">
@@ -3086,7 +3110,7 @@ function extraHTML(name,num,dayId){
         </span>
       </div>${setsBoxHTML(name,{sets:e.sets.length},dayId)}</div></div>`;
 }
-const STOPBOX=`<div class="stopbox">
+const STOPBOX=`<button type="button" class="tipsline" data-tips="open">Safety tips</button><div class="stopbox"><button type="button" class="tipsx" data-tips="close" aria-label="Close safety tips"></button>
         <p><b>Warm up slow.</b> Walk or bike 5 minutes, then a light set first. Back flat and still in every move. Leave 2 to 3 reps in the tank.</p>
         <p><b>Picking up weights and plates:</b> bend your knees, hold them close, turn your feet and not your back. Rest dumbbells on your thighs before and after a set. Never drop them to the side.</p>
         <p><b>STOP the move</b> if it feels wrong. Do not push through it.</p>
@@ -3439,6 +3463,8 @@ function bindEvents(){
   weeksEl.addEventListener('click',e=>{
     const whead=e.target.closest('.weekhead');
     if(whead){whead.parentElement.classList.toggle('open');return;}
+    const tp=e.target.closest('[data-tips]');
+    if(tp){setTips(tp.dataset.tips==='close',true);return;}
     const mv=e.target.closest('[data-move]');
     if(mv){toggleMove(mv);return;}
     // rest timer button
@@ -3561,6 +3587,8 @@ function bindEvents(){
       const tplSets=wrap.querySelectorAll('.setrow').length;
       const info=wrap.querySelector('.stinfo');
       if(info)info.textContent=setsLogged(id,exName)+'/'+tplSets+' sets';
+      const cnt=wrap.querySelector('.excount');
+      if(cnt)cnt.outerHTML=countHTML(setsLogged(id,exName),tplSets);
     }
     saveData();
     refreshHints(id);
